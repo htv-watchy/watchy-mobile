@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyLists-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Native passkeys for key.zuxi.me (Face ID, Touch ID). The App ID needs the Associated
+	     Domains capability, and key.zuxi.me/.well-known/apple-app-site-association must list
+	     <TEAMID>.<bundle id> under webcredentials.apps (docs/phone-signing.md). -->
+	<key>com.apple.developer.associated-domains</key>
+	<array>
+		<string>webcredentials:key.zuxi.me</string>
+	</array>
+</dict>
+</plist>

@@ -34,7 +34,9 @@ install) or an **Enterprise** profile. An App Store profile does not work.
 1. **Devices:** developer.apple.com → Certificates, IDs & Profiles → Devices → add each
    iPhone/iPad by UDID (Finder shows it when you click the serial number of a connected phone).
 2. **App ID:** Identifiers → `+` → App IDs → App → bundle ID `tech.fenna.watchy` (explicit).
-   When sign-in v2 lands (task A8), turn on **Associated Domains** here and regenerate the profile.
+   Turn on **Associated Domains** here (sign-in v2 uses `webcredentials:key.zuxi.me` for Face ID
+   passkeys; `ios/Runner/Runner.entitlements`) and regenerate the profile, or the signed IPA build
+   fails. The key service needs `APPLE_APP_IDS=<TEAMID>.tech.fenna.watchy` so key.zuxi.me lists the app.
 3. **Certificate:** Certificates → `+` → **Apple Distribution**, upload a CSR from Keychain
    Access (Certificate Assistant → Request a Certificate From a Certificate Authority), download
    and open it. In Keychain Access → My Certificates, right-click "Apple Distribution: …" →
