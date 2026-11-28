@@ -1,1 +1,3 @@
 #include "Generated.xcconfig"
+// Written by CI (mac/packaging/ios_signing.sh) for signed release builds; absent locally.
+#include? "Signing.xcconfig"
