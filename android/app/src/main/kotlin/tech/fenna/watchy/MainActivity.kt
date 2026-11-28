@@ -1,4 +1,4 @@
-package me.watchy.app
+package tech.fenna.watchy
 
 import io.flutter.embedding.android.FlutterActivity
 

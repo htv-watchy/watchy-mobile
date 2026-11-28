@@ -8,7 +8,7 @@
 #     Builds the install page for GitHub Pages: index.html, manifest.plist, the IPA and icons.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-BUNDLE_ID=me.watchy.app
+BUNDLE_ID=tech.fenna.watchy
 ICONS=ios/Runner/Assets.xcassets/AppIcon.appiconset
 
 manifest() {

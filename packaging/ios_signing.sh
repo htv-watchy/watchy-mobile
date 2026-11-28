@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Sets up iOS distribution signing on a CI macOS runner from repository secrets:
 #   IOS_DIST_CERT_P12_BASE64, IOS_DIST_CERT_PASSWORD   distribution certificate + private key (.p12)
-#   IOS_PROVISIONING_PROFILE_BASE64                    Ad Hoc (or Enterprise) profile for me.watchy.app
+#   IOS_PROVISIONING_PROFILE_BASE64                    Ad Hoc (or Enterprise) profile for tech.fenna.watchy
 #   APPLE_TEAM_ID                                      must match the profile's team
 # Creates a temporary keychain, installs the profile, writes ios/Flutter/Signing.xcconfig
 # (manual signing for the Runner target only) and $RUNNER_TEMP/ExportOptions.plist.
@@ -12,7 +12,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 : "${RUNNER_TEMP:?}" "${GITHUB_OUTPUT:?}"
-BUNDLE_ID=me.watchy.app
+BUNDLE_ID=tech.fenna.watchy
 out() { echo "$1=$2" >> "$GITHUB_OUTPUT"; }
 fail() { echo "::error::$1"; exit 1; }
 
