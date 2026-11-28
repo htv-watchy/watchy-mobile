@@ -25,6 +25,17 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- TV sign-in approval: the TV's QR code links to https://key.zuxi.me/link?code=…
+                 (app_links). Verification needs key.zuxi.me/.well-known/assetlinks.json to list
+                 tech.fenna.watchy and the release cert SHA-256 (docs/phone-signing.md). -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="key.zuxi.me" android:pathPrefix="/link" />
+            </intent-filter>
+            <!-- app_links handles incoming links, not Flutter's route deep linking. -->
+            <meta-data android:name="flutter_deeplinking_enabled" android:value="false" />
         </activity>
         <!-- Sign-in v2: key.zuxi.me hands the browser sign-in back to watchy://auth/callback
              (flutter_web_auth_2). Passkeys (Credential Manager) need the release cert in

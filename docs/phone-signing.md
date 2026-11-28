@@ -66,6 +66,21 @@ Settings → Pages → Build and deployment → Source: **GitHub Actions**. Each
 APK link. Open it in Safari on a registered iPhone. The release itself also carries
 `Watchy-<v>-ios.ipa` and a `manifest.plist` that points at that release asset.
 
+## TV sign-in links (key.zuxi.me/link)
+
+Scanning a TV's QR code opens `https://key.zuxi.me/link?code=…` in the phone app (iOS universal
+link, Android verified app link) for the approve screen. Without these values the link opens
+the web `/link` page instead, which still works. The key backend serves the two `/.well-known/`
+files from its env:
+
+- `APPLE_APP_IDS=<TEAMID>.tech.fenna.watchy` (the App ID needs the Associated Domains
+  capability, already needed for passkeys);
+- `ANDROID_PACKAGE=tech.fenna.watchy` and `ANDROID_CERT_SHA256=<release cert SHA-256>`
+  (`keytool -list -v -keystore <release keystore>`).
+
+App side: `applinks:key.zuxi.me` in `mac/ios/Runner/Runner.entitlements` and the `autoVerify`
+intent filter for `/link` in `mac/android/app/src/main/AndroidManifest.xml`.
+
 ## Where things come from
 
 - Workflow: `.github/workflows/app.yml` (jobs `android`, `ios`, `release`, `install-page`).
