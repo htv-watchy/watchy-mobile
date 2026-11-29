@@ -2,12 +2,15 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyLists-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- key.zuxi.me: native passkeys (webcredentials) and the TV sign-in link /link (applinks).
+	<!-- watchy.zuxi.me (new passkeys, new TV links) and key.zuxi.me (passkeys and TV links from
+	     before the move): native passkeys (webcredentials) and the TV sign-in link /link (applinks).
 	     The App ID needs the Associated Domains capability, and
-	     key.zuxi.me/.well-known/apple-app-site-association must list <TEAMID>.<bundle id> under
+	     /.well-known/apple-app-site-association on both hosts must list <TEAMID>.<bundle id> under
 	     webcredentials.apps and applinks.details (docs/phone-signing.md). -->
 	<key>com.apple.developer.associated-domains</key>
 	<array>
+		<string>webcredentials:watchy.zuxi.me</string>
+		<string>applinks:watchy.zuxi.me</string>
 		<string>webcredentials:key.zuxi.me</string>
 		<string>applinks:key.zuxi.me</string>
 	</array>

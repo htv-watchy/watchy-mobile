@@ -34,9 +34,10 @@ install) or an **Enterprise** profile. An App Store profile does not work.
 1. **Devices:** developer.apple.com → Certificates, IDs & Profiles → Devices → add each
    iPhone/iPad by UDID (Finder shows it when you click the serial number of a connected phone).
 2. **App ID:** Identifiers → `+` → App IDs → App → bundle ID `tech.fenna.watchy` (explicit).
-   Turn on **Associated Domains** here (sign-in v2 uses `webcredentials:key.zuxi.me` for Face ID
-   passkeys; `ios/Runner/Runner.entitlements`) and regenerate the profile, or the signed IPA build
-   fails. The key service needs `APPLE_APP_IDS=<TEAMID>.tech.fenna.watchy` so key.zuxi.me lists the app.
+   Turn on **Associated Domains** here (sign-in v2 uses `webcredentials:watchy.zuxi.me`, and
+   `webcredentials:key.zuxi.me` for passkeys made before the move, for Face ID passkeys;
+   `ios/Runner/Runner.entitlements`) and regenerate the profile, or the signed IPA build
+   fails. The key service needs `APPLE_APP_IDS=<TEAMID>.tech.fenna.watchy` so both hosts list the app.
 3. **Certificate:** Certificates → `+` → **Apple Distribution**, upload a CSR from Keychain
    Access (Certificate Assistant → Request a Certificate From a Certificate Authority), download
    and open it. In Keychain Access → My Certificates, right-click "Apple Distribution: …" →
@@ -66,20 +67,23 @@ Settings → Pages → Build and deployment → Source: **GitHub Actions**. Each
 APK link. Open it in Safari on a registered iPhone. The release itself also carries
 `Watchy-<v>-ios.ipa` and a `manifest.plist` that points at that release asset.
 
-## TV sign-in links (key.zuxi.me/link)
+## TV sign-in links (watchy.zuxi.me/link)
 
-Scanning a TV's QR code opens `https://key.zuxi.me/link?code=…` in the phone app (iOS universal
+Scanning a TV's QR code opens `https://watchy.zuxi.me/link?code=…` (older TV builds:
+`https://key.zuxi.me/link?code=…`) in the phone app (iOS universal
 link, Android verified app link) for the approve screen. Without these values the link opens
 the web `/link` page instead, which still works. The key backend serves the two `/.well-known/`
-files from its env:
+files on both hosts from its env:
 
 - `APPLE_APP_IDS=<TEAMID>.tech.fenna.watchy` (the App ID needs the Associated Domains
   capability, already needed for passkeys);
 - `ANDROID_PACKAGE=tech.fenna.watchy` and `ANDROID_CERT_SHA256=<release cert SHA-256>`
   (`keytool -list -v -keystore <release keystore>`).
 
-App side: `applinks:key.zuxi.me` in `mac/ios/Runner/Runner.entitlements` and the `autoVerify`
-intent filter for `/link` in `mac/android/app/src/main/AndroidManifest.xml`.
+App side: `applinks:watchy.zuxi.me` and `applinks:key.zuxi.me` in
+`mac/ios/Runner/Runner.entitlements` and the `autoVerify` intent filter for `/link` on both hosts
+in `mac/android/app/src/main/AndroidManifest.xml`. Drop key.zuxi.me from both once it is retired
+(POO-72).
 
 ## Where things come from
 
