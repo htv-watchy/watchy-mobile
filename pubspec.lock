@@ -1055,8 +1055,8 @@ packages:
     dependency: "direct main"
     description:
       path: mac
-      ref: main
-      resolved-ref: e2528aaafb4897f236c14528c6bb7bb17a0bf9b6
+      ref: bd2aae0961a87227cc8fc62b4e3d7b9f7cdf72fb
+      resolved-ref: bd2aae0961a87227cc8fc62b4e3d7b9f7cdf72fb
       url: "https://github.com/htv-watchy/watchy-app.git"
     source: git
     version: "1.0.0+1"

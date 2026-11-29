@@ -18,7 +18,7 @@ dependencies:
     git:
       url: https://github.com/htv-watchy/watchy-app.git
       path: mac
-      ref: main
+      ref: bd2aae0961a87227cc8fc62b4e3d7b9f7cdf72fb  # patch branch: the watchy-app commit of the 2.8.0+110 test patch
 
 dev_dependencies:
   flutter_test:
