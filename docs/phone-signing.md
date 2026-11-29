@@ -87,7 +87,7 @@ in `mac/android/app/src/main/AndroidManifest.xml`. Drop key.zuxi.me from both on
 
 ## Where things come from
 
-- Workflow: `.github/workflows/app.yml` (jobs `android`, `ios`, `release`, `install-page`).
+- Workflow: `.github/workflows/app.yml` (jobs `android`, `ios`, `release`, `install-page`, `install-page-deploy`).
 - iOS signing setup: `mac/packaging/ios_signing.sh` (temporary keychain, manual signing for the
   Runner target through `mac/ios/Flutter/Signing.xcconfig`, export options).
 - Manifest and page: `mac/packaging/ios_ota.sh`.
