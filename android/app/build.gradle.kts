@@ -5,7 +5,7 @@ plugins {
 }
 
 // Release signing comes from environment variables that CI sets from repository secrets
-// (.github/workflows/app.yml): ANDROID_KEYSTORE_PATH (the decoded ANDROID_KEYSTORE_BASE64),
+// (.github/workflows/mobile.yml): ANDROID_KEYSTORE_PATH (the decoded ANDROID_KEYSTORE_BASE64),
 // ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD. Without them a release
 // build is signed with the debug key, so `flutter run --release` keeps working locally.
 val releaseKeystore: String? = System.getenv("ANDROID_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }

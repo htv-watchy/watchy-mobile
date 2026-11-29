@@ -5,7 +5,7 @@
 #     Prints a manifest.plist for itms-services:// installs. iOS fetches the manifest and the
 #     IPA itself, both over HTTPS with a trusted certificate.
 #   packaging/ios_ota.sh site <version> <site-url> <ipa> <android-apk-url or ''> <out-dir>
-#     Builds the install page for GitHub Pages: index.html, manifest.plist, the IPA and icons.
+#     Builds the install page for GitHub Pages: index.html, manifest.plist, version.txt, the IPA and icons.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 BUNDLE_ID=tech.fenna.watchy
@@ -70,6 +70,8 @@ site() {
   fi
   cp "$ICONS/Icon-App-60x60@3x.png" "$out/apple-touch-icon.png"
   manifest "$version" "$url/Watchy.ipa" "$url" > "$out/manifest.plist"
+  # watchy-app's install-page.yml and this repo's release job read it to see which build is live.
+  echo "$version" > "$out/version.txt"
   local install="itms-services://?action=download-manifest&amp;url=$url/manifest.plist"
   cat > "$out/index.html" <<EOF
 <!DOCTYPE html>

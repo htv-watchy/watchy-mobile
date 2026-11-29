@@ -1,0 +1,37 @@
+name: watchy_mobile
+description: Watchy for iPhone, iPad and Android phones and tablets.
+publish_to: none
+# CI passes --build-name/--build-number; this is only the local default.
+version: 2.6.0+100
+
+environment:
+  sdk: ">=3.5.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  # The app itself: every screen, the player, sign-in and the updater live in watchy-app (mac/),
+  # shared with the desktop apps. pubspec.lock pins the commit; the release workflow moves it to
+  # the newest watchy-app main (flutter pub upgrade watchy_mac). Fonts and art come with it,
+  # under packages/watchy_mac/ (defines.json turns that prefix on).
+  watchy_mac:
+    git:
+      url: https://github.com/htv-watchy/watchy-app.git
+      path: mac
+      ref: main
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true
+
+# Same override as watchy-app/mac/pubspec.yaml (overrides only apply from the root app).
+dependency_overrides:
+  flutter_web_auth_2_desktop_webview:
+    git:
+      url: https://github.com/ThexXTURBOXx/flutter_web_auth_2
+      ref: 6.1.0
+      path: flutter_web_auth_2_desktop_webview_stub

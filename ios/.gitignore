@@ -33,5 +33,5 @@ Runner/GeneratedPluginRegistrant.*
 !default.pbxuser
 !default.perspectivev3
 
-# Written by CI for signed release builds (mac/packaging/ios_signing.sh)
+# Written by CI for signed release builds (packaging/ios_signing.sh)
 Flutter/Signing.xcconfig
