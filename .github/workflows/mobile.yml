@@ -135,7 +135,7 @@ jobs:
   # ios-unsigned), never released. Manual runs with the signing secrets: signed release builds
   # (android-release, ios-release) that the release job attaches.
   android:
-    name: Android (APK, AAB)
+    name: Android (APK)
     needs: prepare
     timeout-minutes: 45
     runs-on: ubuntu-latest
@@ -152,6 +152,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+          cache: gradle
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -199,13 +200,10 @@ jobs:
           defines=(--build-name="$VERSION" --build-number="$BUILD_NUMBER" --dart-define-from-file=defines.json --dart-define=APP_VERSION="$VERSION")
           # The sideloaded APK is the Shorebird release $VERSION+$BUILD_NUMBER that patches target.
           shorebird release android --artifact apk "${defines[@]}"
-          mkdir -p dist dist-aab
+          mkdir -p dist
           cp build/app/outputs/flutter-apk/app-release.apk "dist/Watchy-$VERSION-android.apk"
           unzip -l "dist/Watchy-$VERSION-android.apk" | grep -q 'flutter_assets/shorebird.yaml' \
             || { echo "::error::The APK has no shorebird.yaml: it can't receive patches."; exit 1; }
-          # The AAB is for a store: no in-app APK updater there (updater.dart storeBuild), and no code push.
-          flutter build appbundle --release "${defines[@]}" --dart-define=STORE_BUILD=true
-          cp build/app/outputs/bundle/release/app-release.aab "dist-aab/Watchy-$VERSION-android.aab"
           # Prove the APK carries the release key (not the debug fallback) and show its public
           # certificate fingerprint, which assetlinks.json and the key service need.
           apksigner=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
@@ -227,15 +225,61 @@ jobs:
           name: android-release
           path: dist/*
       - uses: actions/upload-artifact@v4
-        if: steps.key.outputs.path != ''
-        with:
-          name: android-aab
-          path: dist-aab/*
-      - uses: actions/upload-artifact@v4
         if: steps.key.outputs.path == ''
         with:
           name: android-debug
           path: build/app/outputs/flutter-apk/app-debug.apk
+
+  # The Play AAB is a separate, unpatched store build (STORE_BUILD: no in-app updater, no code push).
+  # Its own job so the APK, which the release waits on, isn't held up by a second Android build.
+  android-aab:
+    name: Android (Play AAB)
+    needs: prepare
+    if: github.event_name == 'workflow_dispatch'
+    timeout-minutes: 45
+    runs-on: ubuntu-latest
+    env:
+      BUILD_NUMBER: ${{ needs.prepare.outputs.build }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: pubspec-lock
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Signing key
+        id: key
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then echo "No signing key: no AAB."; exit 0; fi
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/watchy-release.jks"
+          echo "path=$RUNNER_TEMP/watchy-release.jks" >> "$GITHUB_OUTPUT"
+      - name: Build AAB
+        if: steps.key.outputs.path != ''
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ steps.key.outputs.path }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter build appbundle --release --build-name="$VERSION" --build-number="$BUILD_NUMBER" \
+            --dart-define-from-file=defines.json --dart-define=APP_VERSION="$VERSION" --dart-define=STORE_BUILD=true
+          mkdir -p dist-aab
+          cp build/app/outputs/bundle/release/app-release.aab "dist-aab/Watchy-$VERSION-android.aab"
+      - uses: actions/upload-artifact@v4
+        if: steps.key.outputs.path != ''
+        with:
+          name: android-aab
+          path: dist-aab/*
 
   ios:
     name: iOS (IPA, install page)
@@ -282,6 +326,13 @@ jobs:
         if: steps.sign.outputs.ready == 'true'
         with:
           cache: true
+      # Pods are rebuilt from pubspec.lock's plugins; cache them per plugin set and CocoaPods version.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ios/Pods
+            ~/Library/Caches/CocoaPods
+          key: pods-${{ runner.os }}-${{ hashFiles('pubspec.lock', 'ios/Podfile') }}
       - name: Toolchain
         id: toolchain
         run: |
@@ -388,8 +439,16 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.WATCHY_APP_TOKEN }}
         run: |
-          if [ -z "$GH_TOKEN" ]; then echo "No WATCHY_APP_TOKEN: watchy-app's install-page.yml picks this up within 15 minutes."; exit 0; fi
+          # watchy-app's 15-minute schedule can't be relied on (GitHub delays or skips scheduled runs; on
+          # Nov 29 it never ran), so the page is deployed from here. WATCHY_APP_TOKEN: a fine-grained
+          # token with Actions read and write on htv-watchy/watchy-app only.
+          if [ -z "$GH_TOKEN" ]; then
+            msg="No WATCHY_APP_TOKEN secret, so the install page isn't deployed automatically. Run https://github.com/htv-watchy/watchy-app/actions/workflows/install-page.yml now; this release stays a prerelease until the page shows $VERSION."
+            echo "::warning::$msg"; echo "$msg" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           gh workflow run install-page.yml -R htv-watchy/watchy-app
+          echo "Install page deploy started in watchy-app." >> "$GITHUB_STEP_SUMMARY"
       - name: Wait for the install page
         if: env.IOS == 'true'
         timeout-minutes: 50
