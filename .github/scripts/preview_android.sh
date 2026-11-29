@@ -40,7 +40,7 @@ adb logcat -c
 adb shell am force-stop "$PKG"
 adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 >/dev/null
 for _ in $(seq 1 18); do
-  if adb logcat -d | grep -q 'Shorebird updater: active path'; then
+  if adb logcat -d | grep -qE 'Shorebird updater: (active|patch) path'; then
     summary "Preview, second launch: the app booted the patch."
     adb logcat -d | grep -i shorebird | tail -10
     exit 0
