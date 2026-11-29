@@ -1054,7 +1054,7 @@ packages:
   watchy_mac:
     dependency: "direct main"
     description:
-      path: mac
+      path: app
       ref: main
       resolved-ref: e2528aaafb4897f236c14528c6bb7bb17a0bf9b6
       url: "https://github.com/htv-watchy/watchy-app.git"

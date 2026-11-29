@@ -8,7 +8,7 @@
 #   The signed APK and IPA are Shorebird releases (shorebird release, version <v>+<build>), so Dart-only
 #   fixes can ship to them as code push patches with the "Phone patch" workflow (patch.yml). The AAB
 #   stays a plain Flutter build (no code push).
-#   These names are a release contract with watchy-app's mac/lib/updater.dart and
+#   These names are a release contract with watchy-app's app/lib/updater.dart and
 #   install-page.yml: never rename them.
 #
 #   Pull requests: test, debug APK and unsigned iOS build (workflow artifacts only).
