@@ -18,7 +18,7 @@ dependencies:
     git:
       url: https://github.com/htv-watchy/watchy.git
       path: core
-      ref: core-move
+      ref: main
 
 dev_dependencies:
   flutter_test:

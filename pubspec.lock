@@ -1055,8 +1055,8 @@ packages:
     dependency: "direct main"
     description:
       path: core
-      ref: core-move
-      resolved-ref: "325d1f9221e7efe23b614cd99bd76927ed9eaf46"
+      ref: main
+      resolved-ref: "9cc68b25e25d11550c9b72c93e9731a2091822a4"
       url: "https://github.com/htv-watchy/watchy.git"
     source: git
     version: "1.0.0+1"
