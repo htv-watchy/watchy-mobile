@@ -59,6 +59,11 @@ concurrency:
 env:
   SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
 
+# bash -eo pipefail: a failing `shorebird ... | tee` must fail the step.
+defaults:
+  run:
+    shell: bash
+
 jobs:
   resolve:
     name: Release and checks
@@ -67,6 +72,7 @@ jobs:
     outputs:
       release: ${{ steps.r.outputs.release }}
       version: ${{ steps.r.outputs.version }}
+      build: ${{ steps.r.outputs.build }}
       xcode: ${{ steps.r.outputs.xcode }}
       pods: ${{ steps.r.outputs.pods }}
       app_id: ${{ steps.r.outputs.app_id }}
@@ -103,6 +109,7 @@ jobs:
           {
             echo "release=$release"
             echo "version=${release%%+*}"
+            echo "build=${release#*+}"
             echo "xcode=$(field xcode)"
             echo "pods=$(field pods)"
           } >> "$GITHUB_OUTPUT"
@@ -117,6 +124,7 @@ jobs:
     env:
       RELEASE: ${{ needs.resolve.outputs.release }}
       VERSION: ${{ needs.resolve.outputs.version }}
+      BUILD: ${{ needs.resolve.outputs.build }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -151,6 +159,7 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           shorebird patch android --release-version="$RELEASE" --track=staging \
+            --build-name="$VERSION" --build-number="$BUILD" \
             --dart-define-from-file=defines.json --dart-define=APP_VERSION="$VERSION" 2>&1 | tee patch.log
           echo "Android patch for $RELEASE on staging. $(grep -iE 'patch [0-9]+' patch.log | tail -1)" >> "$GITHUB_STEP_SUMMARY"
 
@@ -163,6 +172,7 @@ jobs:
     env:
       RELEASE: ${{ needs.resolve.outputs.release }}
       VERSION: ${{ needs.resolve.outputs.version }}
+      BUILD: ${{ needs.resolve.outputs.build }}
       XCODE: ${{ needs.resolve.outputs.xcode }}
       PODS: ${{ needs.resolve.outputs.pods }}
     steps:
@@ -201,6 +211,7 @@ jobs:
         run: |
           shorebird patch ios --release-version="$RELEASE" --track=staging --min-link-percentage=95 \
             --export-options-plist="$RUNNER_TEMP/ExportOptions.plist" \
+            --build-name="$VERSION" --build-number="$BUILD" \
             --dart-define-from-file=defines.json --dart-define=APP_VERSION="$VERSION" 2>&1 | tee patch.log
           echo "iOS patch for $RELEASE on staging. $(grep -iE 'patch [0-9]+|link percentage' patch.log | tail -2 | tr '\n' ' ')" >> "$GITHUB_STEP_SUMMARY"
       - name: Remove signing keychain
