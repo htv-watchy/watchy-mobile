@@ -1051,13 +1051,13 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.7.0"
-  watchy_mac:
+  watchy_core:
     dependency: "direct main"
     description:
-      path: app
-      ref: main
-      resolved-ref: 2a293b69d769ad5b4a90d62a73dca90672560e7b
-      url: "https://github.com/htv-watchy/watchy-app.git"
+      path: core
+      ref: core-move
+      resolved-ref: "325d1f9221e7efe23b614cd99bd76927ed9eaf46"
+      url: "https://github.com/htv-watchy/watchy.git"
     source: git
     version: "1.0.0+1"
   web:

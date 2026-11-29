@@ -8,12 +8,12 @@
 #   The signed APK and IPA are Shorebird releases (shorebird release, version <v>+<build>), so Dart-only
 #   fixes can ship to them as code push patches with the "Phone patch" workflow (patch.yml). The AAB
 #   stays a plain Flutter build (no code push).
-#   These names are a release contract with watchy-app's app/lib/updater.dart and
+#   These names are a release contract with watchy core/lib/updater.dart and
 #   install-page.yml: never rename them.
 #
 #   Pull requests: test, debug APK and unsigned iOS build (workflow artifacts only).
 #   Actions tab -> "Phone apps" -> Run workflow (version, e.g. 2.7.0): moves the shared app
-#   (watchy_mac from htv-watchy/watchy-app) to the newest watchy-app main unless told not to,
+#   (watchy_core from htv-watchy/watchy, core/) to the newest watchy main unless told not to,
 #   builds signed apps and publishes release v<version>. Versions continue from the phone builds
 #   released from watchy-app (last: 2.6.0, build 68) and must be newer than the latest release.
 #
@@ -50,8 +50,8 @@ on:
         description: "Release version (e.g. 2.7.0), newer than the latest release"
         required: true
         default: "2.7.0"
-      latest_app:
-        description: "Build the newest watchy-app main (otherwise the commit in pubspec.lock)"
+      latest_core:
+        description: "Build the newest watchy main, core/ (otherwise the commit in pubspec.lock)"
         type: boolean
         default: true
 
@@ -99,14 +99,14 @@ jobs:
       - id: lock
         name: Shared app commit
         run: |
-          if [ "${{ github.event_name }}" = workflow_dispatch ] && [ "${{ inputs.latest_app }}" = true ]; then
-            flutter pub upgrade watchy_mac
+          if [ "${{ github.event_name }}" = workflow_dispatch ] && [ "${{ inputs.latest_core }}" = true ]; then
+            flutter pub upgrade watchy_core
           else
             flutter pub get --enforce-lockfile
           fi
-          sha=$(awk '/^  watchy_mac:/{f=1} f && /resolved-ref:/{print $2; exit}' pubspec.lock | tr -d '"')
+          sha=$(awk '/^  watchy_core:/{f=1} f && /resolved-ref:/{print $2; exit}' pubspec.lock | tr -d '"')
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
-          echo "Shared app: htv-watchy/watchy-app@$sha" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Shared app: htv-watchy/watchy@$sha (core/)" | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
           name: pubspec-lock
@@ -425,10 +425,10 @@ jobs:
               echo "| iPhone / iPad | Install from [the install page]($PAGE_URL/) (registered devices only) |"
             fi
             echo
-            echo "Built from [htv-watchy/watchy-app@${APP_SHA:0:7}](https://github.com/htv-watchy/watchy-app/commit/$APP_SHA)."
+            echo "Built from [htv-watchy/watchy@${APP_SHA:0:7}](https://github.com/htv-watchy/watchy/commit/$APP_SHA) (core/)."
             echo
             # Read by patch.yml: the Shorebird release to patch and the iOS toolchain to patch it with.
-            echo "<!-- shorebird release=$VERSION+$BUILD xcode=$XCODE pods=$PODS -->"
+            echo "<!-- shorebird release=$VERSION+$BUILD xcode=$XCODE pods=$PODS pkg=watchy_core -->"
           } > notes.md
           flags=(--latest)
           [ "$IOS" = true ] && flags=(--prerelease)
