@@ -5,6 +5,9 @@
 #            Google Play, never a release asset)
 #   iPhone/iPad: Watchy-<v>-ios.ipa (Ad Hoc or Enterprise) + manifest.plist, and
 #            Watchy-<v>-install-page.zip for https://htv-watchy.github.io/watchy-app/
+#   The signed APK and IPA are Shorebird releases (shorebird release, version <v>+<build>), so Dart-only
+#   fixes can ship to them as code push patches with the "Phone patch" workflow (patch.yml). The AAB
+#   stays a plain Flutter build (no code push).
 #   These names are a release contract with watchy-app's mac/lib/updater.dart and
 #   install-page.yml: never rename them.
 #
@@ -30,6 +33,8 @@
 #   IOS_DIST_CERT_P12_BASE64, IOS_DIST_CERT_PASSWORD,
 #   IOS_PROVISIONING_PROFILE_BASE64, APPLE_TEAM_ID       signed IPA and install page (optional:
 #                                                         without them the release is Android only)
+#   SHOREBIRD_TOKEN (org secret)                          required for a release: a Shorebird service
+#                                                         account API key (Developer role)
 #   WATCHY_APP_TOKEN                                      optional: fine-grained token with Actions
 #                                                         read/write on htv-watchy/watchy-app, to
 #                                                         deploy the install page at once
@@ -169,20 +174,37 @@ jobs:
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/watchy-release.jks"
           echo "path=$RUNNER_TEMP/watchy-release.jks" >> "$GITHUB_OUTPUT"
       - run: flutter pub get --enforce-lockfile
+      - name: Shorebird sign-in
+        if: steps.key.outputs.path != ''
+        env:
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+        run: |
+          if [ -z "$SHOREBIRD_TOKEN" ]; then
+            echo "::error::SHOREBIRD_TOKEN is not set: add the Shorebird service account key as an org or repo secret. No release without it (installed phones need a Shorebird release to get patches)."
+            exit 1
+          fi
+      - uses: shorebirdtech/setup-shorebird@v1
+        if: steps.key.outputs.path != ''
+        with:
+          cache: true
       - name: Build signed release
         if: steps.key.outputs.path != ''
         env:
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
           ANDROID_KEYSTORE_PATH: ${{ steps.key.outputs.path }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          args=(--release --build-name="$VERSION" --build-number="$BUILD_NUMBER" --dart-define-from-file=defines.json --dart-define=APP_VERSION="$VERSION")
-          flutter build apk "${args[@]}"
-          # The AAB is for a store: no in-app APK updater there (updater.dart storeBuild).
-          flutter build appbundle "${args[@]}" --dart-define=STORE_BUILD=true
+          defines=(--build-name="$VERSION" --build-number="$BUILD_NUMBER" --dart-define-from-file=defines.json --dart-define=APP_VERSION="$VERSION")
+          # The sideloaded APK is the Shorebird release $VERSION+$BUILD_NUMBER that patches target.
+          shorebird release android --artifact apk "${defines[@]}"
           mkdir -p dist dist-aab
           cp build/app/outputs/flutter-apk/app-release.apk "dist/Watchy-$VERSION-android.apk"
+          unzip -l "dist/Watchy-$VERSION-android.apk" | grep -q 'flutter_assets/shorebird.yaml' \
+            || { echo "::error::The APK has no shorebird.yaml: it can't receive patches."; exit 1; }
+          # The AAB is for a store: no in-app APK updater there (updater.dart storeBuild), and no code push.
+          flutter build appbundle --release "${defines[@]}" --dart-define=STORE_BUILD=true
           cp build/app/outputs/bundle/release/app-release.aab "dist-aab/Watchy-$VERSION-android.aab"
           # Prove the APK carries the release key (not the debug fallback) and show its public
           # certificate fingerprint, which assetlinks.json and the key service need.
@@ -194,6 +216,7 @@ jobs:
             echo "### Android signing"
             echo "Release certificate SHA-256 (for assetlinks.json and ANDROID_CERT_SHA256): \`$sha\`"
             echo "versionCode $BUILD_NUMBER, versionName $VERSION"
+            echo "Shorebird release: \`$VERSION+$BUILD_NUMBER\` ($(shorebird --version 2>/dev/null | head -1))"
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Build debug
         if: steps.key.outputs.path == ''
@@ -218,11 +241,15 @@ jobs:
     name: iOS (IPA, install page)
     needs: prepare
     timeout-minutes: 60
-    runs-on: macos-latest
+    # Pinned, not macos-latest: an iOS patch must build with the same Xcode as its release
+    # (patch.yml reads the Xcode and CocoaPods versions this job records in the release notes).
+    runs-on: macos-26
     env:
       BUILD_NUMBER: ${{ needs.prepare.outputs.build }}
     outputs:
       signed: ${{ steps.sign.outputs.ready == 'true' }}
+      xcode: ${{ steps.toolchain.outputs.xcode }}
+      pods: ${{ steps.toolchain.outputs.pods }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -242,10 +269,32 @@ jobs:
           IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: packaging/ios_signing.sh
+      - name: Shorebird sign-in
+        if: steps.sign.outputs.ready == 'true'
+        env:
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+        run: |
+          if [ -z "$SHOREBIRD_TOKEN" ]; then
+            echo "::error::SHOREBIRD_TOKEN is not set: add the Shorebird service account key as an org or repo secret."
+            exit 1
+          fi
+      - uses: shorebirdtech/setup-shorebird@v1
+        if: steps.sign.outputs.ready == 'true'
+        with:
+          cache: true
+      - name: Toolchain
+        id: toolchain
+        run: |
+          echo "xcode=$(xcode-select -p | sed 's#/Contents/Developer##')" >> "$GITHUB_OUTPUT"
+          echo "pods=$(pod --version)" >> "$GITHUB_OUTPUT"
+          { echo "### iOS toolchain"; xcodebuild -version; echo "CocoaPods $(pod --version)"; } >> "$GITHUB_STEP_SUMMARY"
       - name: Build signed IPA and install page
         if: steps.sign.outputs.ready == 'true'
+        env:
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
         run: |
-          flutter build ipa --release --build-name="$VERSION" --build-number="$BUILD_NUMBER" \
+          # The Ad Hoc IPA is the Shorebird release $VERSION+$BUILD_NUMBER that patches target.
+          shorebird release ios --build-name="$VERSION" --build-number="$BUILD_NUMBER" \
             --dart-define-from-file=defines.json --dart-define=APP_VERSION="$VERSION" \
             --export-options-plist="$RUNNER_TEMP/ExportOptions.plist"
           mkdir -p dist
@@ -298,6 +347,9 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       IOS: ${{ needs.ios.result == 'success' && needs.ios.outputs.signed == 'true' }}
       APP_SHA: ${{ needs.prepare.outputs.app_sha }}
+      BUILD: ${{ needs.prepare.outputs.build }}
+      XCODE: ${{ needs.ios.outputs.xcode }}
+      PODS: ${{ needs.ios.outputs.pods }}
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -323,6 +375,9 @@ jobs:
             fi
             echo
             echo "Built from [htv-watchy/watchy-app@${APP_SHA:0:7}](https://github.com/htv-watchy/watchy-app/commit/$APP_SHA)."
+            echo
+            # Read by patch.yml: the Shorebird release to patch and the iOS toolchain to patch it with.
+            echo "<!-- shorebird release=$VERSION+$BUILD xcode=$XCODE pods=$PODS -->"
           } > notes.md
           flags=(--latest)
           [ "$IOS" = true ] && flags=(--prerelease)

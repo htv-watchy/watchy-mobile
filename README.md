@@ -60,3 +60,26 @@ newest watchy-app main by default and publishes:
 These asset names are a contract with the updater and the install page: never rename them.
 The release stays a prerelease until watchy-app's install page serves the new build, then it
 becomes latest (details in `docs/phone-signing.md`).
+
+The APK and IPA are built with `shorebird release` (Shorebird release `<v>+<build>`), so they
+can take code push patches. The Play bundle stays a plain Flutter build. A release needs the
+`SHOREBIRD_TOKEN` secret (a Shorebird service account key, Developer role).
+
+## Code push patches (Shorebird)
+
+Dart-only fixes, meaning a change in watchy-app's `mac/lib` with no new plugin, native, asset or
+Flutter change, can reach installed phones without a new release. Run **Actions → Phone
+patch**:
+
+1. `patch` (release `latest`): builds the newest watchy-app main against that release and
+   publishes it to the **staging** track. On Android it then installs the release on an emulator
+   with `shorebird preview --track staging` and checks that the patch downloads and boots.
+   iOS patches have to run at least 95% natively (`--min-link-percentage=95`). They build with
+   the same Xcode and CocoaPods versions as the release, which the release notes record.
+2. `promote` with the patch number: moves the patch to **stable**. Phones download it on their
+   next launch and run it the launch after. Settings → APP shows "Watchy <v> · patch <n>", and
+   "Restart to update" while a downloaded patch is waiting.
+3. `rollback` (and `rollforward`) with the patch number, if a patch misbehaves.
+
+If the patch stops with native or asset changes (exit 70), ship a release with **Phone apps**
+instead. The installed app then updates through the in-app updater, as before.

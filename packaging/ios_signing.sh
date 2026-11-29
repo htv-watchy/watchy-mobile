@@ -98,6 +98,8 @@ cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
   <key>compileBitcode</key><false/>
   <key>stripSwiftSymbols</key><true/>
   <key>thinning</key><string>&lt;none&gt;</string>
+  <!-- Keep CI's --build-name/--build-number: Shorebird matches patches to that exact version. -->
+  <key>manageAppVersionAndBuildNumber</key><false/>
 </dict>
 </plist>
 EOF

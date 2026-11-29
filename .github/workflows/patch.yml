@@ -1,0 +1,264 @@
+# Shorebird code push for the phone apps: Dart-only fixes without a new release.
+#
+#   Actions tab -> "Phone patch" -> Run workflow:
+#     patch       builds a patch of the newest watchy-app main (or the commit in pubspec.lock) for a
+#                 released version and publishes it to the staging track. Android is then checked
+#                 on an emulator with `shorebird preview --track staging`.
+#     preview     only the emulator check, for an existing staging patch.
+#     promote     moves patch <n> to stable: every installed phone gets it on its next two launches
+#                 (download, then run).
+#     rollback    takes patch <n> off devices (they go back to the previous patch or the release).
+#     rollforward undoes a rollback.
+#   release: the Shorebird release to act on, <version>+<build> (e.g. 2.8.0+106), or "latest" for
+#   this repo's latest GitHub release (mobile.yml writes the exact value into its notes).
+#
+# Patches carry Dart code only. If the build differs from the release in native code (a new or
+# updated plugin, android/ or ios/ changes, a Flutter upgrade) or in assets (fonts, art), the
+# patch stops (exit 70): ship that as a release with mobile.yml instead.
+# iOS patches build with the Xcode and CocoaPods versions recorded for the release, on the same
+# runner image (macos-26), and must run at least 95% natively (--min-link-percentage).
+# Patches are signed with Shorebird's managed key (the default for releases since 2026).
+#
+# Secrets: SHOREBIRD_TOKEN (service account key, Developer role), plus the same signing secrets as
+# mobile.yml (the patch builds an identical, signed app to diff against the release).
+name: Phone patch
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "What to do"
+        type: choice
+        options: [patch, preview, promote, rollback, rollforward]
+        default: patch
+      release:
+        description: "Shorebird release: <version>+<build> (e.g. 2.8.0+106), or latest"
+        required: true
+        default: latest
+      patch_number:
+        description: "Patch number (promote, rollback, rollforward)"
+        required: false
+        default: ""
+      platforms:
+        description: "Platforms to patch"
+        type: choice
+        options: [both, android, ios]
+        default: both
+      latest_app:
+        description: "Patch with the newest watchy-app main (otherwise the commit in pubspec.lock)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phone-patch
+  cancel-in-progress: false
+
+env:
+  SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+
+jobs:
+  resolve:
+    name: Release and checks
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    outputs:
+      release: ${{ steps.r.outputs.release }}
+      version: ${{ steps.r.outputs.version }}
+      xcode: ${{ steps.r.outputs.xcode }}
+      pods: ${{ steps.r.outputs.pods }}
+      app_id: ${{ steps.r.outputs.app_id }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: r
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ inputs.release }}
+          ACTION: ${{ inputs.action }}
+          PATCH_NUMBER: ${{ inputs.patch_number }}
+        run: |
+          [ -n "$SHOREBIRD_TOKEN" ] || { echo "::error::SHOREBIRD_TOKEN is not set (Shorebird service account key)."; exit 1; }
+          app_id=$(awk -F': *' '/^app_id:/{print $2}' shorebird.yaml | tr -d '"')
+          [ -n "$app_id" ] || { echo "::error::shorebird.yaml has no app_id."; exit 1; }
+          echo "app_id=$app_id" >> "$GITHUB_OUTPUT"
+          case "$ACTION" in promote|rollback|rollforward)
+            [[ "$PATCH_NUMBER" =~ ^[0-9]+$ ]] || { echo "::error::$ACTION needs a patch number."; exit 1; } ;;
+          esac
+          if [ "$RELEASE" = latest ]; then
+            tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          else
+            [[ "$RELEASE" =~ ^[0-9]+\.[0-9]+\.[0-9]+\+[0-9]+$ ]] || { echo "::error::release must look like 2.8.0+106 or latest, got $RELEASE"; exit 1; }
+            tag="v${RELEASE%%+*}"
+          fi
+          body=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq .body)
+          line=$(printf '%s\n' "$body" | grep -o '<!-- shorebird [^>]*-->' | head -1 || true)
+          [ -n "$line" ] || { echo "::error::Release $tag was not built with Shorebird (no shorebird line in its notes): it can't be patched. Ship a release with mobile.yml first."; exit 1; }
+          field() { printf '%s\n' "$line" | grep -o "$1=[^ ]*" | cut -d= -f2-; }
+          release=$(field release)
+          if [ "$RELEASE" != latest ] && [ "$RELEASE" != "$release" ]; then
+            echo "::error::$tag is Shorebird release $release, not $RELEASE."; exit 1
+          fi
+          {
+            echo "release=$release"
+            echo "version=${release%%+*}"
+            echo "xcode=$(field xcode)"
+            echo "pods=$(field pods)"
+          } >> "$GITHUB_OUTPUT"
+          echo "### $ACTION on Shorebird release \`$release\` (app $app_id)" >> "$GITHUB_STEP_SUMMARY"
+
+  android:
+    name: Android patch (staging)
+    needs: resolve
+    if: inputs.action == 'patch' && inputs.platforms != 'ios'
+    timeout-minutes: 45
+    runs-on: ubuntu-latest
+    env:
+      RELEASE: ${{ needs.resolve.outputs.release }}
+      VERSION: ${{ needs.resolve.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Shared app
+        run: |
+          if [ "${{ inputs.latest_app }}" = true ]; then flutter pub upgrade watchy_mac; else flutter pub get --enforce-lockfile; fi
+          sha=$(awk '/^  watchy_mac:/{f=1} f && /resolved-ref:/{print $2; exit}' pubspec.lock | tr -d '"')
+          echo "Shared app: htv-watchy/watchy-app@$sha" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Signing key
+        id: key
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          [ -n "$ANDROID_KEYSTORE_BASE64" ] || { echo "::error::ANDROID_KEYSTORE_BASE64 is not set."; exit 1; }
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/watchy-release.jks"
+          echo "path=$RUNNER_TEMP/watchy-release.jks" >> "$GITHUB_OUTPUT"
+      - uses: shorebirdtech/setup-shorebird@v1
+        with:
+          cache: true
+      - name: Patch to staging
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ steps.key.outputs.path }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          shorebird patch android --release-version="$RELEASE" --track=staging \
+            --dart-define-from-file=defines.json --dart-define=APP_VERSION="$VERSION" 2>&1 | tee patch.log
+          echo "Android patch for $RELEASE on staging. $(grep -iE 'patch [0-9]+' patch.log | tail -1)" >> "$GITHUB_STEP_SUMMARY"
+
+  ios:
+    name: iOS patch (staging)
+    needs: resolve
+    if: inputs.action == 'patch' && inputs.platforms != 'android'
+    timeout-minutes: 60
+    runs-on: macos-26
+    env:
+      RELEASE: ${{ needs.resolve.outputs.release }}
+      VERSION: ${{ needs.resolve.outputs.version }}
+      XCODE: ${{ needs.resolve.outputs.xcode }}
+      PODS: ${{ needs.resolve.outputs.pods }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Release toolchain
+        run: |
+          if [ -n "$XCODE" ]; then
+            [ -d "$XCODE" ] || { echo "::error::$RELEASE was built with $XCODE, which this runner no longer has. Ship a new release instead of a patch."; exit 1; }
+            sudo xcode-select -s "$XCODE"
+          fi
+          if [ -n "$PODS" ] && [ "$(pod --version)" != "$PODS" ]; then
+            sudo gem install cocoapods -v "$PODS" --no-document
+          fi
+          xcodebuild -version; pod --version
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Shared app
+        run: |
+          if [ "${{ inputs.latest_app }}" = true ]; then flutter pub upgrade watchy_mac; else flutter pub get --enforce-lockfile; fi
+      - name: Signing setup
+        id: sign
+        env:
+          IOS_DIST_CERT_P12_BASE64: ${{ secrets.IOS_DIST_CERT_P12_BASE64 }}
+          IOS_DIST_CERT_PASSWORD: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
+          IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          packaging/ios_signing.sh
+          grep -q 'ready=true' "$GITHUB_OUTPUT" || { echo "::error::iOS signing secrets are missing."; exit 1; }
+      - uses: shorebirdtech/setup-shorebird@v1
+        with:
+          cache: true
+      - name: Patch to staging
+        run: |
+          shorebird patch ios --release-version="$RELEASE" --track=staging --min-link-percentage=95 \
+            --export-options-plist="$RUNNER_TEMP/ExportOptions.plist" \
+            --dart-define-from-file=defines.json --dart-define=APP_VERSION="$VERSION" 2>&1 | tee patch.log
+          echo "iOS patch for $RELEASE on staging. $(grep -iE 'patch [0-9]+|link percentage' patch.log | tail -2 | tr '\n' ' ')" >> "$GITHUB_STEP_SUMMARY"
+      - name: Remove signing keychain
+        if: always() && steps.sign.outputs.keychain != ''
+        run: |
+          security delete-keychain "${{ steps.sign.outputs.keychain }}" || true
+          rm -f ios/Flutter/Signing.xcconfig
+
+  # Installs the Android release on an emulator with the staging track, launches it twice and
+  # checks the updater downloaded a patch on the first launch and booted it on the second.
+  preview:
+    name: Android preview (staging)
+    needs: [resolve, android]
+    if: >-
+      always() && needs.resolve.result == 'success' &&
+      (inputs.action == 'preview' || (inputs.action == 'patch' && needs.android.result == 'success'))
+    timeout-minutes: 30
+    runs-on: ubuntu-latest
+    env:
+      RELEASE: ${{ needs.resolve.outputs.release }}
+      APP_ID: ${{ needs.resolve.outputs.app_id }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: shorebirdtech/setup-shorebird@v1
+        with:
+          cache: true
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: bash .github/scripts/preview_android.sh
+
+  track:
+    name: ${{ inputs.action }} patch ${{ inputs.patch_number }}
+    needs: resolve
+    if: contains(fromJSON('["promote","rollback","rollforward"]'), inputs.action)
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    env:
+      RELEASE: ${{ needs.resolve.outputs.release }}
+      APP_ID: ${{ needs.resolve.outputs.app_id }}
+      PATCH: ${{ inputs.patch_number }}
+      ACTION: ${{ inputs.action }}
+    steps:
+      - uses: shorebirdtech/setup-shorebird@v1
+        with:
+          cache: true
+      - run: |
+          shorebird patches "$ACTION" --app-id="$APP_ID" --release-version="$RELEASE" --patch-number="$PATCH" 2>&1 | tee out.log
+          shorebird patches list --app-id="$APP_ID" --release-version="$RELEASE" 2>&1 | tee -a out.log || true
+          { echo "\`shorebird patches $ACTION\` patch $PATCH on $RELEASE"; echo '```'; cat out.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
