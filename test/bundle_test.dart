@@ -3,17 +3,17 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:watchy_mac/assets.dart';
-import 'package:watchy_mac/bundle.dart';
-import 'package:watchy_mac/icons.dart';
-import 'package:watchy_mac/ui.dart';
+import 'package:watchy_core/assets.dart';
+import 'package:watchy_core/bundle.dart';
+import 'package:watchy_core/icons.dart';
+import 'package:watchy_core/ui.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test('builds with the package prefix from defines.json', () {
-    expect(assetPackage, 'watchy_mac');
-    expect(assetPrefix, 'packages/watchy_mac/');
+    expect(assetPackage, 'watchy_core');
+    expect(assetPrefix, 'packages/watchy_core/');
   });
 
   test('every font the app names is in the bundle', () async {

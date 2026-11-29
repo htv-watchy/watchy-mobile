@@ -1,7 +1,7 @@
 # Shorebird code push for the phone apps: Dart-only fixes without a new release.
 #
 #   Actions tab -> "Phone patch" -> Run workflow:
-#     patch       builds a patch of the newest watchy-app main (or the commit in pubspec.lock) for a
+#     patch       builds a patch of the newest watchy main (core/) (or the commit in pubspec.lock) for a
 #                 released version and publishes it to the staging track. Android is then checked
 #                 on an emulator with `shorebird preview --track staging`.
 #     preview     only the emulator check, for an existing staging patch.
@@ -44,8 +44,8 @@ on:
         type: choice
         options: [both, android, ios]
         default: both
-      latest_app:
-        description: "Patch with the newest watchy-app main (otherwise the commit in pubspec.lock)"
+      latest_core:
+        description: "Patch with the newest watchy main, core/ (otherwise the commit in pubspec.lock)"
         type: boolean
         default: true
 
@@ -102,6 +102,11 @@ jobs:
           line=$(printf '%s\n' "$body" | grep -o '<!-- shorebird [^>]*-->' | head -1 || true)
           [ -n "$line" ] || { echo "::error::Release $tag was not built with Shorebird (no shorebird line in its notes): it can't be patched. Ship a release with mobile.yml first."; exit 1; }
           field() { printf '%s\n' "$line" | grep -o "$1=[^ ]*" | cut -d= -f2-; }
+          # Releases before 2.9.0 were built from watchy_mac (watchy-app): every asset key differs from a
+          # build of watchy_core, so Shorebird would reject the patch late (exit 70). Promote/rollback still work.
+          if [ "$ACTION" = patch ] && [ "$(field pkg)" != watchy_core ]; then
+            echo "::error::$tag was built before the core move (no pkg=watchy_core in its shorebird line): ship a release instead."; exit 1
+          fi
           release=$(field release)
           if [ "$RELEASE" != latest ] && [ "$RELEASE" != "$release" ]; then
             echo "::error::$tag is Shorebird release $release, not $RELEASE."; exit 1
@@ -137,9 +142,9 @@ jobs:
           cache: true
       - name: Shared app
         run: |
-          if [ "${{ inputs.latest_app }}" = true ]; then flutter pub upgrade watchy_mac; else flutter pub get --enforce-lockfile; fi
-          sha=$(awk '/^  watchy_mac:/{f=1} f && /resolved-ref:/{print $2; exit}' pubspec.lock | tr -d '"')
-          echo "Shared app: htv-watchy/watchy-app@$sha" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "${{ inputs.latest_core }}" = true ]; then flutter pub upgrade watchy_core; else flutter pub get --enforce-lockfile; fi
+          sha=$(awk '/^  watchy_core:/{f=1} f && /resolved-ref:/{print $2; exit}' pubspec.lock | tr -d '"')
+          echo "Shared app: htv-watchy/watchy@$sha (core/)" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Signing key
         id: key
         env:
@@ -193,7 +198,7 @@ jobs:
           cache: true
       - name: Shared app
         run: |
-          if [ "${{ inputs.latest_app }}" = true ]; then flutter pub upgrade watchy_mac; else flutter pub get --enforce-lockfile; fi
+          if [ "${{ inputs.latest_core }}" = true ]; then flutter pub upgrade watchy_core; else flutter pub get --enforce-lockfile; fi
       - name: Signing setup
         id: sign
         env:

@@ -10,14 +10,14 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  # The app itself: every screen, the player, sign-in and the updater live in watchy-app (app/),
-  # shared with the desktop apps. pubspec.lock pins the commit; the release workflow moves it to
-  # the newest watchy-app main (flutter pub upgrade watchy_mac). Fonts and art come with it,
-  # under packages/watchy_mac/ (defines.json turns that prefix on).
-  watchy_mac:
+  # The app itself: every screen, the player, sign-in and the updater live in watchy core/
+  # (package watchy_core), shared with the desktop app. pubspec.lock pins the commit; the release
+  # workflow moves it to the newest watchy main (flutter pub upgrade watchy_core). Fonts and art
+  # come with it, under packages/watchy_core/ (defines.json turns that prefix on).
+  watchy_core:
     git:
-      url: https://github.com/htv-watchy/watchy-app.git
-      path: app
+      url: https://github.com/htv-watchy/watchy.git
+      path: core
       ref: main
 
 dev_dependencies:
@@ -31,7 +31,7 @@ flutter:
     # Shorebird code push config (app id); `shorebird release` needs it bundled.
     - shorebird.yaml
 
-# Same override as watchy-app/app/pubspec.yaml (overrides only apply from the root app).
+# Same override as watchy core/pubspec.yaml (overrides only apply from the root app).
 dependency_overrides:
   flutter_web_auth_2_desktop_webview:
     git:
