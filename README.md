@@ -1,10 +1,25 @@
-# watchy-mobile
+# Watchy for phones and tablets
 
-Watchy for iPhone, iPad and Android phones and tablets. Part of
-[Watchy](https://github.com/htv-watchy/watchy).
+Watch live NHL games on iPhone, iPad and Android phones and tablets. Pick a game, choose a
+broadcast, or browse what's on in a TV-style guide, and control Watchy on your TV from your phone.
+Part of [Watchy](https://github.com/htv-watchy) · Docs: **[htv.zuxi.me](https://htv.zuxi.me)**
 
-**Install:** open https://htv-watchy.github.io/watchy-app/ on the phone (iPhone: in Safari,
-registered devices only). Installed apps offer updates on launch.
+<p align="center">
+  <img src="https://github.com/htv-watchy/watchy-app/raw/main/mac/test/goldens/home_phone.png" alt="Watchy on a phone: the Home screen with a live game" width="300">
+</p>
+
+## Install
+
+Open **https://htv-watchy.github.io/watchy-app/** on the phone.
+
+- **iPhone and iPad:** open it in Safari and tap Install. This is an Ad Hoc build, so the device
+  has to be registered first.
+- **Android:** tap the APK link and allow your browser to install apps when Android asks.
+
+The same files are on the [latest release](https://github.com/htv-watchy/watchy-mobile/releases/latest).
+Installed apps offer updates on launch. You sign in with a Watchy account; ask the person who
+gave you Watchy for one. More help: [Phones](https://htv.zuxi.me/downloads/mobile/) and
+[Troubleshooting](https://htv.zuxi.me/watch/troubleshooting/) in the docs.
 
 ## How it is built
 
