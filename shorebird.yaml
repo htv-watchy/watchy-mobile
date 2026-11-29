@@ -1,0 +1,6 @@
+# Shorebird code push (https://docs.shorebird.dev). The app_id is public: it names the app on
+# Shorebird, it grants nothing. Releases and patches sign in with the SHOREBIRD_TOKEN secret.
+app_id: 22e0dc40-dc53-4d89-b179-b1d478f478b6
+# The engine checks for a patch at launch, downloads it in the background and runs it on the
+# next cold start (Settings → APP shows "Restart to update" while one waits).
+auto_update: true

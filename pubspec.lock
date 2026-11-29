@@ -830,6 +830,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.4.1"
+  shorebird_code_push:
+    dependency: transitive
+    description:
+      name: shorebird_code_push
+      sha256: "32df9946782c6ca95d7065c7f2156df74675e931b816d0dc391a3d8f8917930f"
+      url: "https://pub.dev"
+    source: hosted
+    version: "2.0.7"
   sky_engine:
     dependency: transitive
     description: flutter
@@ -1048,7 +1056,7 @@ packages:
     description:
       path: mac
       ref: main
-      resolved-ref: d4c632ac35196b04898b476b4d4bb54f4e36791f
+      resolved-ref: e2528aaafb4897f236c14528c6bb7bb17a0bf9b6
       url: "https://github.com/htv-watchy/watchy-app.git"
     source: git
     version: "1.0.0+1"
