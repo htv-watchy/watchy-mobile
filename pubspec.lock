@@ -1047,8 +1047,8 @@ packages:
     dependency: "direct main"
     description:
       path: mac
-      ref: "chore/split-mobile"
-      resolved-ref: "16593a0708c716348b823b3237fd6960ef2970c8"
+      ref: main
+      resolved-ref: d4c632ac35196b04898b476b4d4bb54f4e36791f
       url: "https://github.com/htv-watchy/watchy-app.git"
     source: git
     version: "1.0.0+1"
