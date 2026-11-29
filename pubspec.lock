@@ -1056,7 +1056,7 @@ packages:
     description:
       path: app
       ref: main
-      resolved-ref: e2528aaafb4897f236c14528c6bb7bb17a0bf9b6
+      resolved-ref: 2a293b69d769ad5b4a90d62a73dca90672560e7b
       url: "https://github.com/htv-watchy/watchy-app.git"
     source: git
     version: "1.0.0+1"
