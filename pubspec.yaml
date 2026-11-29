@@ -27,6 +27,9 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    # Shorebird code push config (app id); `shorebird release` needs it bundled.
+    - shorebird.yaml
 
 # Same override as watchy-app/mac/pubspec.yaml (overrides only apply from the root app).
 dependency_overrides:
