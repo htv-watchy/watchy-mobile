@@ -1,0 +1,354 @@
+# Builds the Watchy phone and tablet apps and, when run manually, publishes them as a GitHub release.
+#
+#   Android: Watchy-<v>-android.apk (signed, sideloaded; updates itself in the app)
+#            Watchy-<v>-android.aab (STORE_BUILD=true, no in-app updater: workflow artifact for
+#            Google Play, never a release asset)
+#   iPhone/iPad: Watchy-<v>-ios.ipa (Ad Hoc or Enterprise) + manifest.plist, and
+#            Watchy-<v>-install-page.zip for https://htv-watchy.github.io/watchy-app/
+#   These names are a release contract with watchy-app's mac/lib/updater.dart and
+#   install-page.yml: never rename them.
+#
+#   Pull requests: test, debug APK and unsigned iOS build (workflow artifacts only).
+#   Actions tab -> "Phone apps" -> Run workflow (version, e.g. 2.7.0): moves the shared app
+#   (watchy_mac from htv-watchy/watchy-app) to the newest watchy-app main unless told not to,
+#   builds signed apps and publishes release v<version>. Versions continue from the phone builds
+#   released from watchy-app (last: 2.6.0, build 68) and must be newer than the latest release.
+#
+# Release order, so no phone sees an update it can't install yet: the release is created as a
+# prerelease, watchy-app's install-page.yml deploys its install page (every 15 minutes, or at once
+# when WATCHY_APP_TOKEN can start it), this workflow waits until the page serves the new version,
+# then marks the release latest. Phones on 2.6.0 or older check watchy-app's releases instead:
+# each desktop release there carries a copy of the latest phone APK and IPA.
+#
+# No stream key is built into any app: users sign in at https://watchy.zuxi.me (passkey or password).
+#
+# Repository secrets (Settings -> Secrets and variables -> Actions), the same values as watchy-app
+# had for its phone builds (docs/phone-signing.md):
+#   ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD,
+#   ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD              required for a release: the same key as
+#                                                         before, or installed apps can't update
+#   IOS_DIST_CERT_P12_BASE64, IOS_DIST_CERT_PASSWORD,
+#   IOS_PROVISIONING_PROFILE_BASE64, APPLE_TEAM_ID       signed IPA and install page (optional:
+#                                                         without them the release is Android only)
+#   WATCHY_APP_TOKEN                                      optional: fine-grained token with Actions
+#                                                         read/write on htv-watchy/watchy-app, to
+#                                                         deploy the install page at once
+name: Phone apps
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (e.g. 2.7.0), newer than the latest release"
+        required: true
+        default: "2.7.0"
+      latest_app:
+        description: "Build the newest watchy-app main (otherwise the commit in pubspec.lock)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phone-apps-${{ github.event_name == 'pull_request' && github.head_ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || '0.0.0' }}
+  # The canonical install page (served by watchy-app's GitHub Pages).
+  PAGE_URL: https://htv-watchy.github.io/watchy-app
+
+jobs:
+  prepare:
+    name: Version and shared app
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.v.outputs.build }}
+      app_sha: ${{ steps.lock.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        name: Version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Android versionCode / iOS CFBundleVersion must grow past the last watchy-app phone build (68).
+          echo "build=$((GITHUB_RUN_NUMBER + 100))" >> "$GITHUB_OUTPUT"
+          [ "${{ github.event_name }}" = workflow_dispatch ] || exit 0
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Version must look like 2.7.0, got $VERSION"; exit 1; }
+          last=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" --jq '[.[] | select(.draft | not) | .tag_name | ltrimstr("v")] | .[]' || true)
+          floor=$(printf '%s\n' 2.6.0 $last | sort -V | tail -1)
+          if [ "$(printf '%s\n' "$floor" "$VERSION" | sort -V | tail -1)" != "$VERSION" ] || [ "$floor" = "$VERSION" ]; then
+            echo "::error::Version $VERSION must be newer than $floor (installed phones only update to a newer version)."
+            exit 1
+          fi
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - id: lock
+        name: Shared app commit
+        run: |
+          if [ "${{ github.event_name }}" = workflow_dispatch ] && [ "${{ inputs.latest_app }}" = true ]; then
+            flutter pub upgrade watchy_mac
+          else
+            flutter pub get --enforce-lockfile
+          fi
+          sha=$(awk '/^  watchy_mac:/{f=1} f && /resolved-ref:/{print $2; exit}' pubspec.lock | tr -d '"')
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Shared app: htv-watchy/watchy-app@$sha" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pubspec-lock
+          path: pubspec.lock
+
+  test:
+    name: Test
+    needs: prepare
+    timeout-minutes: 20
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: pubspec-lock
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: |
+          flutter pub get --enforce-lockfile
+          flutter analyze --no-fatal-infos
+          flutter test --dart-define-from-file=defines.json
+
+  # Pull requests and pushes: debug and unsigned, uploaded as workflow artifacts only (android-debug,
+  # ios-unsigned), never released. Manual runs with the signing secrets: signed release builds
+  # (android-release, ios-release) that the release job attaches.
+  android:
+    name: Android (APK, AAB)
+    needs: prepare
+    timeout-minutes: 45
+    runs-on: ubuntu-latest
+    env:
+      BUILD_NUMBER: ${{ needs.prepare.outputs.build }}
+    outputs:
+      signed: ${{ steps.key.outputs.path != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: pubspec-lock
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Signing key
+        id: key
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          for v in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -z "${!v}" ]; then
+              echo "::error::$v is not set in watchy-mobile: no signed Android build, so no release (docs/phone-signing.md)."
+              exit 0
+            fi
+          done
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/watchy-release.jks"
+          echo "path=$RUNNER_TEMP/watchy-release.jks" >> "$GITHUB_OUTPUT"
+      - run: flutter pub get --enforce-lockfile
+      - name: Build signed release
+        if: steps.key.outputs.path != ''
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ steps.key.outputs.path }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          args=(--release --build-name="$VERSION" --build-number="$BUILD_NUMBER" --dart-define-from-file=defines.json --dart-define=APP_VERSION="$VERSION")
+          flutter build apk "${args[@]}"
+          # The AAB is for a store: no in-app APK updater there (updater.dart storeBuild).
+          flutter build appbundle "${args[@]}" --dart-define=STORE_BUILD=true
+          mkdir -p dist dist-aab
+          cp build/app/outputs/flutter-apk/app-release.apk "dist/Watchy-$VERSION-android.apk"
+          cp build/app/outputs/bundle/release/app-release.aab "dist-aab/Watchy-$VERSION-android.aab"
+          # Prove the APK carries the release key (not the debug fallback) and show its public
+          # certificate fingerprint, which assetlinks.json and the key service need.
+          apksigner=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
+          "$apksigner" verify --print-certs "dist/Watchy-$VERSION-android.apk" > certs.txt
+          if grep -q "CN=Android Debug" certs.txt; then echo "::error::APK is signed with the debug key"; exit 1; fi
+          sha=$(grep -m1 'certificate SHA-256 digest' certs.txt | awk '{print $NF}' | tr a-f A-F | sed 's/../&:/g; s/:$//')
+          {
+            echo "### Android signing"
+            echo "Release certificate SHA-256 (for assetlinks.json and ANDROID_CERT_SHA256): \`$sha\`"
+            echo "versionCode $BUILD_NUMBER, versionName $VERSION"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Build debug
+        if: steps.key.outputs.path == ''
+        run: flutter build apk --debug --build-name="$VERSION" --build-number="$BUILD_NUMBER" --dart-define-from-file=defines.json --dart-define=APP_VERSION="$VERSION"
+      - uses: actions/upload-artifact@v4
+        if: steps.key.outputs.path != ''
+        with:
+          name: android-release
+          path: dist/*
+      - uses: actions/upload-artifact@v4
+        if: steps.key.outputs.path != ''
+        with:
+          name: android-aab
+          path: dist-aab/*
+      - uses: actions/upload-artifact@v4
+        if: steps.key.outputs.path == ''
+        with:
+          name: android-debug
+          path: build/app/outputs/flutter-apk/app-debug.apk
+
+  ios:
+    name: iOS (IPA, install page)
+    needs: prepare
+    timeout-minutes: 60
+    runs-on: macos-latest
+    env:
+      BUILD_NUMBER: ${{ needs.prepare.outputs.build }}
+    outputs:
+      signed: ${{ steps.sign.outputs.ready == 'true' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: pubspec-lock
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - name: Signing setup
+        id: sign
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          IOS_DIST_CERT_P12_BASE64: ${{ secrets.IOS_DIST_CERT_P12_BASE64 }}
+          IOS_DIST_CERT_PASSWORD: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
+          IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: packaging/ios_signing.sh
+      - name: Build signed IPA and install page
+        if: steps.sign.outputs.ready == 'true'
+        run: |
+          flutter build ipa --release --build-name="$VERSION" --build-number="$BUILD_NUMBER" \
+            --dart-define-from-file=defines.json --dart-define=APP_VERSION="$VERSION" \
+            --export-options-plist="$RUNNER_TEMP/ExportOptions.plist"
+          mkdir -p dist
+          ipa=$(ls build/ios/ipa/*.ipa | head -1)
+          cp "$ipa" "dist/Watchy-$VERSION-ios.ipa"
+          # Release copy of the manifest, pointing at the IPA in the same release.
+          packaging/ios_ota.sh manifest "$VERSION" \
+            "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/Watchy-$VERSION-ios.ipa" > dist/manifest.plist
+          # The install page for watchy-app's Pages; its APK link points at this release.
+          packaging/ios_ota.sh site "$VERSION" "$PAGE_URL" "dist/Watchy-$VERSION-ios.ipa" \
+            "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/Watchy-$VERSION-android.apk" site
+          (cd site && zip -qr "../dist/Watchy-$VERSION-install-page.zip" .)
+          codesign -dv --verbose=2 build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app 2>&1 | grep -E '^(Authority|TeamIdentifier)=' | head -2 || true
+      - name: Build unsigned
+        if: steps.sign.outputs.ready != 'true'
+        run: |
+          flutter build ios --debug --no-codesign --build-name="$VERSION" --dart-define-from-file=defines.json --dart-define=APP_VERSION="$VERSION"
+          cd build/ios/iphoneos && zip -qry ../../../Runner-ios-unsigned.zip Runner.app
+      - name: Remove signing keychain
+        if: always() && steps.sign.outputs.keychain != ''
+        run: |
+          security delete-keychain "${{ steps.sign.outputs.keychain }}" || true
+          rm -f ios/Flutter/Signing.xcconfig
+      - uses: actions/upload-artifact@v4
+        if: steps.sign.outputs.ready == 'true'
+        with:
+          name: ios-release
+          path: dist/*
+      - uses: actions/upload-artifact@v4
+        if: steps.sign.outputs.ready != 'true'
+        with:
+          name: ios-unsigned
+          path: Runner-ios-unsigned.zip
+
+  release:
+    name: Publish release
+    # A release needs the signed APK (installed Android phones update from it). iOS is optional:
+    # without it the release has no IPA and the install page keeps the previous build.
+    if: >-
+      always() && github.event_name == 'workflow_dispatch' &&
+      needs.prepare.result == 'success' && needs.test.result == 'success' &&
+      needs.android.result == 'success' && needs.android.outputs.signed == 'true' &&
+      (needs.ios.result == 'success' || needs.ios.result == 'failure')
+    needs: [prepare, test, android, ios]
+    timeout-minutes: 60
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      IOS: ${{ needs.ios.result == 'success' && needs.ios.outputs.signed == 'true' }}
+      APP_SHA: ${{ needs.prepare.outputs.app_sha }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          # Signed builds only: the debug/unsigned artifacts and the AAB never become release assets.
+          pattern: "{android-release,ios-release}"
+          path: dist
+          merge-multiple: true
+      - name: Create release v${{ env.VERSION }}
+        run: |
+          ls -la dist
+          [ "$IOS" = true ] || echo "::warning::No signed iOS build: this release is Android only and the install page keeps the previous iPhone build."
+          {
+            echo "Watchy $VERSION for phones and tablets."
+            echo
+            echo "**Install:** open [htv-watchy.github.io/watchy-app]($PAGE_URL/) on the phone (iPhone: in Safari, registered devices only)."
+            echo "Already installed? The app offers the update on launch."
+            echo
+            echo "| Device | Download |"
+            echo "|---|---|"
+            echo "| Android | \`Watchy-$VERSION-android.apk\` |"
+            if [ "$IOS" = true ]; then
+              echo "| iPhone / iPad | Install from [the install page]($PAGE_URL/) (registered devices only) |"
+            fi
+            echo
+            echo "Built from [htv-watchy/watchy-app@${APP_SHA:0:7}](https://github.com/htv-watchy/watchy-app/commit/$APP_SHA)."
+          } > notes.md
+          flags=(--latest)
+          [ "$IOS" = true ] && flags=(--prerelease)
+          gh release create "v$VERSION" dist/* -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Watchy $VERSION" --notes-file notes.md "${flags[@]}"
+      - name: Deploy the install page now
+        if: env.IOS == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.WATCHY_APP_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then echo "No WATCHY_APP_TOKEN: watchy-app's install-page.yml picks this up within 15 minutes."; exit 0; fi
+          gh workflow run install-page.yml -R htv-watchy/watchy-app
+      - name: Wait for the install page
+        if: env.IOS == 'true'
+        timeout-minutes: 50
+        run: |
+          for i in $(seq 1 90); do
+            live=$(curl -fsS "$PAGE_URL/version.txt?t=$(date +%s)" 2>/dev/null | tr -d '[:space:]' || true)
+            if [ "$live" = "$VERSION" ]; then echo "Install page serves $VERSION."; exit 0; fi
+            echo "Install page shows ${live:-nothing}, waiting for $VERSION..."
+            sleep 30
+          done
+          echo "::error::The install page did not switch to $VERSION. Run watchy-app's Phone install page workflow, then mark v$VERSION as latest."
+          exit 1
+      - name: Mark v${{ env.VERSION }} latest
+        if: env.IOS == 'true'
+        run: |
+          gh release edit "v$VERSION" -R "$GITHUB_REPOSITORY" --prerelease=false --latest
+          echo "Released v$VERSION: $PAGE_URL/" | tee -a "$GITHUB_STEP_SUMMARY"
