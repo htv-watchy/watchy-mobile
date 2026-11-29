@@ -3,7 +3,7 @@
 Small repo, no agent roster: the session works directly.
 
 - **What:** the Watchy phone/tablet app shell. The Dart code is the `watchy_mac` package from
-  `../watchy-app/mac` (git dependency, pinned in `pubspec.lock`). This repo owns `android/`,
+  `../watchy-app/app` (git dependency, pinned in `pubspec.lock`). This repo owns `android/`,
   `ios/`, `packaging/` (iOS signing, install page), `defines.json` and the phone release
   (`.github/workflows/mobile.yml`). See README.md.
 - **Screens, player, sign-in, updater logic:** change them in watchy-app, not here (FOLLOW-UP

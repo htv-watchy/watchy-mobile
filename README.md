@@ -5,7 +5,7 @@ broadcast, or browse what's on in a TV-style guide, and control Watchy on your T
 Part of [Watchy](https://github.com/htv-watchy) · Docs: **[htv.zuxi.me](https://htv.zuxi.me)**
 
 <p align="center">
-  <img src="https://github.com/htv-watchy/watchy-app/raw/main/mac/test/goldens/home_phone.png" alt="Watchy on a phone: the Home screen with a live game" width="300">
+  <img src="https://github.com/htv-watchy/watchy-app/raw/main/app/test/goldens/home_phone.png" alt="Watchy on a phone: the Home screen with a live game" width="300">
 </p>
 
 ## Install
@@ -24,7 +24,7 @@ gave you Watchy for one. More help: [Phones](https://htv.zuxi.me/downloads/mobil
 ## How it is built
 
 The app itself (every screen, the player, sign-in, the updater) is the Flutter package
-`watchy_mac` in [watchy-app](https://github.com/htv-watchy/watchy-app) (`mac/`), shared with the
+`watchy_mac` in [watchy-app](https://github.com/htv-watchy/watchy-app) (`app/`), shared with the
 desktop apps. This repo is the phone app around it:
 
 | Path | What |
@@ -56,7 +56,7 @@ To work against a local watchy-app checkout, create `pubspec_overrides.yaml` (gi
 ```yaml
 dependency_overrides:
   watchy_mac:
-    path: ../watchy-app/mac
+    path: ../watchy-app/app
 ```
 
 To move the pinned watchy-app commit without releasing: `flutter pub upgrade watchy_mac`, then a PR.
@@ -82,7 +82,7 @@ can take code push patches. The Play bundle stays a plain Flutter build. A relea
 
 ## Code push patches (Shorebird)
 
-Dart-only fixes, meaning a change in watchy-app's `mac/lib` with no new plugin, native, asset or
+Dart-only fixes, meaning a change in watchy-app's `app/lib` with no new plugin, native, asset or
 Flutter change, can reach installed phones without a new release. Run **Actions → Phone
 patch**:
 
